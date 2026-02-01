@@ -5,7 +5,20 @@ load_dotenv()
 #Step1: Setup Audio recorder (ffmpeg & portaudio)
 # ffmpeg, portaudio, pyaudio
 import logging
-import speech_recognition as sr
+try:
+    import speech_recognition as sr
+    # Test if PyAudio is actually available by trying to access microphone
+    try:
+        sr.Microphone.get_pyaudio()
+        PYAUDIO_AVAILABLE = True
+    except (AttributeError, OSError):
+        PYAUDIO_AVAILABLE = False
+        logging.warning("PyAudio not available. Microphone recording will be disabled.")
+except ImportError:
+    PYAUDIO_AVAILABLE = False
+    sr = None
+    logging.warning("SpeechRecognition not available. Audio features will be limited.")
+    
 from pydub import AudioSegment
 from io import BytesIO
 
@@ -20,6 +33,9 @@ def record_audio(file_path, timeout=20, phrase_time_limit=None):
     timeout (int): Maximum time to wait for a phrase to start (in seconds).
     phrase_time_lfimit (int): Maximum time for the phrase to be recorded (in seconds).
     """
+    if not PYAUDIO_AVAILABLE:
+        raise RuntimeError("PyAudio is not installed. Microphone recording is not available. Please upload an audio file instead.")
+    
     recognizer = sr.Recognizer()
     
     try:

@@ -1,6 +1,6 @@
 """
 Text-to-speech functionality for the medical AI agent.
-Supports ElevenLabs (premium) and gTTS (free fallback).
+Supports ElevenLabs (premium), gTTS (free online), and pyttsx3 (offline fallback).
 """
 
 import os
@@ -15,7 +15,37 @@ try:
 except ImportError:
     ElevenLabs = None
 
+try:
+    import pyttsx3
+    PYTTSX3_AVAILABLE = True
+except ImportError:
+    PYTTSX3_AVAILABLE = False
+    pyttsx3 = None
+
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY")
+
+
+def text_to_speech_with_pyttsx3(input_text, output_filepath):
+    """
+    Generate speech using pyttsx3 (offline TTS).
+    Works without internet connection.
+    """
+    try:
+        engine = pyttsx3.init()
+        engine.setProperty('rate', 150)  # Speed of speech
+        engine.setProperty('volume', 0.9)  # Volume (0.0 to 1.0)
+        
+        # Save to file
+        engine.save_to_file(input_text, output_filepath)
+        engine.runAndWait()
+        
+        # Verify file was created
+        if os.path.exists(output_filepath) and os.path.getsize(output_filepath) > 0:
+            return output_filepath
+        return None
+    except Exception as e:
+        print(f"pyttsx3 failed: {e}")
+        return None
 
 
 def text_to_speech_with_gtts(input_text, output_filepath):
@@ -72,11 +102,31 @@ def text_to_speech_with_elevenlabs(input_text, output_filepath):
     try:
         print("Using gTTS for text-to-speech...")
         language = "en"
-        audioobj = gTTS(text=input_text, lang=language, slow=False)
+        # Add timeout and error handling
+        audioobj = gTTS(text=input_text, lang=language, slow=False, timeout=10)
         # Save as MP3 (gTTS supports MP3)
         audioobj.save(output_filepath)
-        print(f"Successfully generated audio with gTTS: {output_filepath}")
-        return output_filepath
+        
+        # Verify file was created
+        if os.path.exists(output_filepath) and os.path.getsize(output_filepath) > 0:
+            print(f"Successfully generated audio with gTTS: {output_filepath}")
+            return output_filepath
+        else:
+            print(f"gTTS failed: Audio file not created or empty")
+            return None
     except Exception as e:
-        print(f"gTTS also failed: {e}")
-        return None
+        print(f"gTTS failed: {e}")
+        
+    # Final fallback to pyttsx3 (offline)
+    if PYTTSX3_AVAILABLE:
+        try:
+            print("Using pyttsx3 for offline text-to-speech...")
+            result = text_to_speech_with_pyttsx3(input_text, output_filepath)
+            if result:
+                print(f"Successfully generated audio with pyttsx3: {output_filepath}")
+                return result
+        except Exception as e:
+            print(f"pyttsx3 also failed: {e}")
+    
+    print("All TTS methods failed. No audio will be generated.")
+    return None

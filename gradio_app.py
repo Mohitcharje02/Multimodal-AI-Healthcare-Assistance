@@ -11,6 +11,7 @@ from app import api_local
 from app.services.history_service import get_patient_history
 from brain_of_the_doctor import GroqLLMClient
 from voice_of_the_doctor import text_to_speech_with_elevenlabs
+from voice_of_the_patient import PYAUDIO_AVAILABLE
 
 
 def _get_llm_client():
@@ -58,7 +59,7 @@ def _clean_text_for_speech(text):
     # Remove bullet points and list markers (but preserve step numbers)
     text = text.replace("•", "")
     # Remove standalone dashes (but keep "Step 1 -" patterns)
-    text = re.sub(r'(?<!Step\s+\d+)\s*-\s+', ' ', text)  # Remove dashes not after "Step X"
+    text = re.sub(r'\s+-\s+', ' ', text)  # Simple dash removal
     text = text.replace("* ", "")
     
     # Clean up multiple spaces and periods
@@ -157,7 +158,7 @@ def submit_callback(audio_filepath, image_filepath, patient_id, patient_name, ag
         f"How can I help you today?"
     )
     new_state["chat_history"] = [
-        ["", initial_greeting]
+        {"role": "assistant", "content": initial_greeting}
     ]
 
     # Prepare voice output - clean text first to avoid speaking punctuation
@@ -235,7 +236,8 @@ def chat_callback(message, chat_history, session_state):
     
     if not session_state or not session_state.get("initial_assessment"):
         # No initial assessment yet, ask user to submit first
-        chat_history.append([message, "Please first submit your medical image and/or audio description for analysis."])
+        chat_history.append({"role": "user", "content": message})
+        chat_history.append({"role": "assistant", "content": "Please first submit your medical image and/or audio description for analysis."})
         return chat_history, session_state
     
     # Get LLM client for chatbot responses
@@ -248,8 +250,11 @@ def chat_callback(message, chat_history, session_state):
     conversation_context = ""
     if len(chat_history) > 1:  # More than just the initial greeting
         conversation_context = "\n\nPREVIOUS CONVERSATION:\n"
-        for i, (user_msg, doctor_msg) in enumerate(chat_history[:-1], 1):  # Exclude current message
-            conversation_context += f"Patient: {user_msg}\nDoctor: {doctor_msg}\n\n"
+        for msg in chat_history[:-2]:  # Exclude current message pair
+            if msg.get("role") == "user":
+                conversation_context += f"Patient: {msg.get('content', '')}\n"
+            elif msg.get("role") == "assistant":
+                conversation_context += f"Doctor: {msg.get('content', '')}\n\n"
     
     context = f"""You are a highly experienced, board-certified medical doctor with expertise across ALL medical specialties - 
     you are a master physician, surgeon, dentist, gynecologist, cardiologist, neurologist, dermatologist, ophthalmologist, 
@@ -313,7 +318,8 @@ Write in complete sentences that flow naturally, as if you are speaking directly
         doctor_response = f"Based on your initial assessment showing {initial.get('diagnosis', 'your condition')}, I'd recommend following the treatment plan provided. For specific questions about your condition, please consult with a healthcare provider in person for the most accurate guidance."
     
     # Update chat history
-    chat_history.append([message, doctor_response])
+    chat_history.append({"role": "user", "content": message})
+    chat_history.append({"role": "assistant", "content": doctor_response})
     session_state["chat_history"] = chat_history
     
     return chat_history, session_state
@@ -423,7 +429,9 @@ with gr.Blocks(title="AI Doctor with Vision and Voice") as iface:
             with gr.Row():
                 with gr.Column(scale=1):
                     audio_input = gr.Audio(
-                        sources=["microphone"], type="filepath", label="🎤 Record Your Voice"
+                        sources=["microphone", "upload"],
+                        type="filepath",
+                        label="🎤 Record Your Voice"
                     )
                     image_input = gr.Image(
                         type="filepath", label="📷 Upload Medical Image (optional)"
@@ -638,7 +646,7 @@ iface = gr.Interface(
     fn=process_inputs,
     inputs=[
         gr.Audio(
-            sources=["microphone"], 
+            sources=["microphone", "upload"],
             type="filepath",
             format="wav",
             label="🎤 Record Your Voice"
@@ -746,7 +754,7 @@ with gr.Blocks(title="AI Doctor with Vision and Voice") as iface:
         with gr.Column():
             # Audio recording - separated from processing
             audio_input = gr.Audio(
-                sources=["microphone"], 
+                sources=["microphone", "upload"],
                 type="filepath",
                 label="🎤 Record Your Voice"
             )
@@ -783,7 +791,7 @@ iface = gr.Interface(
     fn=process_inputs,
     inputs=[
         gr.Audio(
-            sources=["microphone"], 
+            sources=["microphone", "upload"],
             type="filepath",
             format="wav",
             label="🎤 Record Your Voice"
