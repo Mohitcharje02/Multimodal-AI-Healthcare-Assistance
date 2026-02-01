@@ -13,3 +13,14 @@ ENV/
 dist/
 build/
 *.egg-info/
+
+# Generated files
+final.mp3
+*.db
+*.webp
+*.jpg
+*.png
+*.jpeg
+*.gif
+*.mp4
+*.wav
